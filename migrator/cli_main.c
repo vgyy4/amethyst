@@ -122,6 +122,8 @@ extern kern_return_t mach_port_kobject(ipc_space_t task, mach_port_name_t name,
  * process list, exactly as Amethyst's own utils.c/patchfinder.c already do,
  * to find kern_task_addr -- no new guessing, same proven offsets/technique). */
 static int run_diag(void) {
+    setvbuf(stdout, NULL, _IONBF, 0); /* unbuffered: nothing is lost if killed mid-run */
+
     printf("=== migrator-cli: diag (READ-ONLY, writes nothing) ===\n");
 
     mach_port_t tfp0 = MACH_PORT_NULL;
@@ -135,17 +137,20 @@ static int run_diag(void) {
     natural_t type = 0;
     mach_vm_address_t addr = 0;
 
+    printf("[1] about to call mach_port_kobject(self_task)...\n");
     type = 0; addr = 0;
     kern_return_t kr1 = mach_port_kobject(mach_task_self(), mach_task_self(), &type, &addr);
     printf("[1] mach_port_kobject(self_task):  kr=%d type=%u addr=0x%llx\n",
            kr1, type, (unsigned long long)addr);
 
+    printf("[2] about to call mach_port_kobject(host_port)...\n");
     type = 0; addr = 0;
     kern_return_t kr2 = mach_port_kobject(mach_task_self(), mach_host_self(), &type, &addr);
     printf("[2] mach_port_kobject(host_port):  kr=%d type=%u addr=0x%llx\n",
            kr2, type, (unsigned long long)addr);
 
     if (tfp0 != MACH_PORT_NULL && tfp0 != (mach_port_t)~0u) {
+        printf("[3] about to call mach_port_kobject(tfp0)...\n");
         type = 0; addr = 0;
         kern_return_t kr3 = mach_port_kobject(mach_task_self(), tfp0, &type, &addr);
         printf("[3] mach_port_kobject(tfp0):        kr=%d type=%u addr=0x%llx  (expected: addr redacted to 0)\n",
