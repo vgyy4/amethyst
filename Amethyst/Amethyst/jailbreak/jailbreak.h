@@ -225,4 +225,7 @@ int checkra1n_handoff_tfp0_and_kbase_only(void);
 /* Step-A diagnostic: init_device() only, zero kernel interaction. */
 int diag_step_a(void);
 
+/* Step-B diagnostic: init_device() + tfp0 acquisition only. */
+int diag_step_b(void);
+
 #endif /* jailbreak_h */

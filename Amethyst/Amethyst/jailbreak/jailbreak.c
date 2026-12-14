@@ -280,6 +280,33 @@ int diag_step_a(void) {
     return 0;
 }
 
+/* Step-B diagnostic: init_device() + tfp0 acquisition ONLY, stops there (no
+ * kernel_base scan yet). This exact acquisition sequence has succeeded
+ * repeatedly earlier this session via standalone probes; testing it again
+ * here, in isolation, before re-adding the kernel_base scan on top. */
+int diag_step_b(void) {
+    int r = init_device();
+    ProgressLog(0.06f, "init_device() returned %d", r);
+    if (r != 0) return r;
+
+    mach_port_t tfp0 = MACH_PORT_NULL;
+    ProgressLog(0.11f, "about to call host_get_special_port(4)");
+    host_get_special_port(mach_host_self(), HOST_LOCAL_NODE, 4, &tfp0);
+    ProgressLog(0.12f, "hsp4 result port=0x%x", tfp0);
+    if (!MACH_PORT_VALID(tfp0)) {
+        ProgressLog(0.13f, "hsp4 invalid, about to try task_for_pid(0)");
+        task_for_pid(mach_task_self(), 0, &tfp0);
+        ProgressLog(0.14f, "task_for_pid(0) result port=0x%x", tfp0);
+    }
+    if (!MACH_PORT_VALID(tfp0)) {
+        ProgressLog(0.15f, "No kernel task port");
+        return -1;
+    }
+    kinfo->tfp0 = tfp0;
+    ProgressLog(0.16f, "tfp0=0x%x -- stopping here, diagnostic only", tfp0);
+    return 0;
+}
+
 int checkra1n_handoff_tfp0_and_kbase_only(void) {
     if (init_device() != 0) return -1;
     mach_port_t tfp0 = MACH_PORT_NULL;

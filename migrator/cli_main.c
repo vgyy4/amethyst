@@ -166,6 +166,14 @@ int main(int argc, char **argv) {
         return run_diag();
     }
 
+    if (argc >= 2 && strcmp(argv[1], "diag4") == 0) {
+        setvbuf(stdout, NULL, _IONBF, 0);
+        printf("=== migrator-cli: diag4 (init_device + tfp0 ONLY) ===\n");
+        int err = diag_step_b();
+        printf("\nRESULT: %s (%d)\n", err == 0 ? "SUCCESS" : "FAILED", err);
+        return err;
+    }
+
     if (argc >= 2 && strcmp(argv[1], "diag3") == 0) {
         setvbuf(stdout, NULL, _IONBF, 0);
         printf("=== migrator-cli: diag3 (init_device ONLY, zero kernel interaction) ===\n");
