@@ -216,4 +216,10 @@ jb_error_t run_jailbreak(uint32_t flags, char *generator);
 int checkra1n_handoff(void);
 jb_error_t validate_checkra1n_migration(void);
 
+/* Diagnostic only: performs JUST tfp0 acquisition + the kernel_base scan
+ * (the two steps proven safe standalone before kpf_init()/pidhash were added)
+ * and stops there. Used to isolate whether a crash is in this already-tested
+ * part, or specifically in what comes after it. Writes nothing. */
+int checkra1n_handoff_tfp0_and_kbase_only(void);
+
 #endif /* jailbreak_h */

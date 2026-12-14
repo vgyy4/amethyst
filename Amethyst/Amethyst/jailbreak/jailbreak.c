@@ -268,6 +268,35 @@ static uint64_t pidhash_find_proc(uint64_t pidhashtbl, uint32_t pidhash_mask, pi
     return 0;
 }
 
+int checkra1n_handoff_tfp0_and_kbase_only(void) {
+    if (init_device() != 0) return -1;
+    mach_port_t tfp0 = MACH_PORT_NULL;
+    ProgressLog(0.11f, "about to call host_get_special_port(4)");
+    host_get_special_port(mach_host_self(), HOST_LOCAL_NODE, 4, &tfp0);
+    ProgressLog(0.12f, "hsp4 result port=0x%x, about to try task_for_pid(0) if invalid", tfp0);
+    if (!MACH_PORT_VALID(tfp0)) task_for_pid(mach_task_self(), 0, &tfp0);
+    ProgressLog(0.13f, "tfp0=0x%x", tfp0);
+    if (!MACH_PORT_VALID(tfp0)) {
+        ProgressLog(0.15f, "No kernel task port (is checkra1n applied?)");
+        return -1;
+    }
+    kinfo->tfp0 = tfp0;
+
+    ProgressLog(0.14f, "about to call migrate_find_kernel_base()");
+    kinfo->kernel_base = migrate_find_kernel_base();
+    ProgressLog(0.16f, "migrate_find_kernel_base() returned 0x%llx", (unsigned long long)kinfo->kernel_base);
+    if (kinfo->kernel_base == 0 || kread32(kinfo->kernel_base) != MH_MAGIC_64) {
+        if (kread32(MIGRATE_UNSLID_KBASE) == MH_MAGIC_64) kinfo->kernel_base = MIGRATE_UNSLID_KBASE;
+    }
+    if (kinfo->kernel_base == 0) {
+        ProgressLog(0.15f, "kernel base not found");
+        return -1;
+    }
+    kinfo->kernel_slide = kinfo->kernel_base - MIGRATE_UNSLID_KBASE;
+    ProgressLog(0.17f, "kernel_base=0x%llx slide=0x%llx -- stopping here, diagnostic only", (unsigned long long)kinfo->kernel_base, (unsigned long long)kinfo->kernel_slide);
+    return 0;
+}
+
 int checkra1n_handoff(void) {
     /* 1) Grab checkra1n's kernel task port. */
     mach_port_t tfp0 = MACH_PORT_NULL;

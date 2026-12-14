@@ -166,6 +166,13 @@ int main(int argc, char **argv) {
         return run_diag();
     }
 
+    if (argc >= 2 && strcmp(argv[1], "diag2") == 0) {
+        printf("=== migrator-cli: diag2 (tfp0 + kernel_base ONLY, READ-ONLY) ===\n");
+        int err = checkra1n_handoff_tfp0_and_kbase_only();
+        printf("\nRESULT: %s (%d)\n", err == 0 ? "SUCCESS" : "FAILED", err);
+        return err;
+    }
+
     if (argc < 2) {
         fprintf(stderr, "usage: %s [validate|migrate]\n", argv[0]);
         return 1;
