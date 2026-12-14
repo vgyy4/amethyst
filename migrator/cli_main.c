@@ -36,6 +36,7 @@
 #include <stdint.h>
 #include <stdarg.h>
 #include "../Amethyst/Amethyst/jailbreak/jailbreak.h"
+#include "../Amethyst/Amethyst/jailbreak/install.h"
 
 /* --- stubs for the 4 symbols normally defined in ui/MainController.m (UIKit) ---
  * This CLI never has a UIKit UI, so these just log to stdout / no-op. */
@@ -123,8 +124,25 @@ int main(int argc, char **argv) {
     }
 
     if (strcmp(argv[1], "migrate") == 0) {
-        printf("=== migrator-cli: MIGRATE (DESTRUCTIVE — restores RootFS, installs Amethyst) ===\n");
-        uint32_t flags = JB_FLAG_MIGRATE_CHECKRA1N | JB_FLAG_RESTORE_ROOTFS | JB_FLAG_INSTALL_SILEO;
+        printf("=== migrator-cli: MIGRATE (DESTRUCTIVE) ===\n");
+        uint32_t flags = JB_FLAG_MIGRATE_CHECKRA1N | JB_FLAG_INSTALL_SILEO;
+        /* Only force a RootFS restore (wipe) when there's an existing foreign
+         * (non-Procursus) bootstrap to replace -- e.g. checkra1n's own
+         * bingner/Cydia bootstrap. A device with NO bootstrap at all (this is
+         * is_bootstrap_installed()==false) has nothing to wipe: forcing a
+         * restore there would be unnecessary and more invasive than needed
+         * (restore_rootfs() unregisters every existing app, does a heavier
+         * snapshot-revert dance) -- the plain remount_rootfs() path is correct
+         * and is what run_jailbreak() takes when this flag is absent. */
+        if (is_bootstrap_installed() && !is_procursus_installed()) {
+            printf("foreign (non-Procursus) bootstrap detected -> forcing RootFS restore\n");
+            flags |= JB_FLAG_RESTORE_ROOTFS;
+        } else if (!is_bootstrap_installed()) {
+            printf("no existing bootstrap -> plain remount, no restore needed\n");
+        } else {
+            printf("existing Procursus bootstrap detected -> will adopt, no restore needed\n");
+        }
+        fflush(stdout);
         jb_error_t err = run_jailbreak(flags, "amethyst-migrator");
         printf("\nRESULT: %s (%d)\n", err_name(err), err);
         return (err == JB_ERROR_SUCCESS || err == JB_ERROR_RESTORE_REBOOT || err == JB_ERROR_REMOUNT_REBOOT) ? 0 : 1;
