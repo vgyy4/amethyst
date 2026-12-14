@@ -11,13 +11,6 @@ on:
 
 jobs:
   probe:
-    # Temporarily disabled: 3 consecutive runs show migrator-cli's job getting
-    # cancelled ("not acquired by Runner") while this job and 'build' succeed in
-    # the SAME run -- looks like a per-run concurrent-macOS-runner limit on this
-    # account. Disabling the other two jobs lets migrator-cli get the runner
-    # slot uncontested. Re-enable (remove the `if: false`) once migrator-cli
-    # iteration is done.
-    if: false
     # Fast, independent job: builds the read-only checkra1n kernel-access probe
     # (migrator/tfp0probe). Only needs clang + ldid, so it finishes quickly even
     # when the heavy IPA build is stuck in the macOS runner queue.
@@ -131,7 +124,6 @@ jobs:
           if-no-files-found: error
 
   build:
-    if: false # see 'probe' job comment -- temporarily disabled for migrator-cli priority
     runs-on: macos-latest
     steps:
       - name: Checkout
