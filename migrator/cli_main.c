@@ -1,5 +1,5 @@
 /*
- * migrator-cli — runs Amethyst's OWN, tested jailbreak/*.c logic as a plain
+ * migrator-cli — runs Amethyst's OWN, tested jailbreak code as a plain
  * command-line executable (no UIKit, no SpringBoard launch) over an SSH root
  * shell on an already checkra1n-jailbroken device.
  *
@@ -107,7 +107,60 @@ static const char *err_name(jb_error_t e) {
     }
 }
 
+/* Private MIG routine (same declaration jailbreak.c uses internally). */
+extern kern_return_t mach_port_kobject(ipc_space_t task, mach_port_name_t name,
+                                       natural_t *object_type, mach_vm_address_t *object_addr);
+
+/* Purely diagnostic, read-only: checkra1n_handoff()'s mach_port_kobject(tfp0)
+ * call succeeds (kr=0) and correctly identifies the port's type (type=2, i.e.
+ * IKOT_TASK), but the kernel zeroes the returned address -- a known hardening
+ * that redacts kobject addresses from this introspection API. This tests a
+ * narrower hypothesis: that the redaction specifically targets the sensitive
+ * kernel task port, while looking up ordinary, low-sensitivity ports (my own
+ * task, the host port) through the SAME API might not be redacted. If so, we
+ * have an independent way to learn self_task_addr (and from there walk the
+ * process list, exactly as Amethyst's own utils.c/patchfinder.c already do,
+ * to find kern_task_addr -- no new guessing, same proven offsets/technique). */
+static int run_diag(void) {
+    printf("=== migrator-cli: diag (READ-ONLY, writes nothing) ===\n");
+
+    mach_port_t tfp0 = MACH_PORT_NULL;
+    host_get_special_port(mach_host_self(), 0, 4, &tfp0);
+    if (tfp0 == MACH_PORT_NULL || tfp0 == (mach_port_t)~0u) {
+        task_for_pid(mach_task_self(), 0, &tfp0);
+    }
+    printf("tfp0 port: 0x%x (%s)\n", tfp0,
+           (tfp0 != MACH_PORT_NULL && tfp0 != (mach_port_t)~0u) ? "valid" : "INVALID");
+
+    natural_t type = 0;
+    mach_vm_address_t addr = 0;
+
+    type = 0; addr = 0;
+    kern_return_t kr1 = mach_port_kobject(mach_task_self(), mach_task_self(), &type, &addr);
+    printf("[1] mach_port_kobject(self_task):  kr=%d type=%u addr=0x%llx\n",
+           kr1, type, (unsigned long long)addr);
+
+    type = 0; addr = 0;
+    kern_return_t kr2 = mach_port_kobject(mach_task_self(), mach_host_self(), &type, &addr);
+    printf("[2] mach_port_kobject(host_port):  kr=%d type=%u addr=0x%llx\n",
+           kr2, type, (unsigned long long)addr);
+
+    if (tfp0 != MACH_PORT_NULL && tfp0 != (mach_port_t)~0u) {
+        type = 0; addr = 0;
+        kern_return_t kr3 = mach_port_kobject(mach_task_self(), tfp0, &type, &addr);
+        printf("[3] mach_port_kobject(tfp0):        kr=%d type=%u addr=0x%llx  (expected: addr redacted to 0)\n",
+               kr3, type, (unsigned long long)addr);
+    }
+
+    printf("\nRESULT: diag complete. Nothing changed.\n");
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc >= 2 && strcmp(argv[1], "diag") == 0) {
+        return run_diag();
+    }
+
     if (argc < 2) {
         fprintf(stderr, "usage: %s [validate|migrate]\n", argv[0]);
         return 1;
