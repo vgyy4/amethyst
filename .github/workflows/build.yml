@@ -39,6 +39,71 @@ jobs:
             migrator/connect.sh
           if-no-files-found: error
 
+  migrator-cli:
+    # Fast, independent job: compiles Amethyst's OWN, unmodified jailbreak/*.c
+    # and exploit/*.c sources (no UIKit) into a plain command-line executable
+    # with the real iPhoneOS SDK, linked against migrator/cli_main.c. This is
+    # run over SSH as root (not launched via SpringBoard), because checkra1n
+    # does not hand its kernel task port to UI-app-context processes but does
+    # to a root CLI process (confirmed: checkra1n/BugTracker#1739).
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+      - name: Install ldid
+        run: brew install ldid
+      - name: Build migrator-cli
+        run: |
+          set -euo pipefail
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          CC=$(xcrun --sdk iphoneos --find clang)
+          SRCS="migrator/cli_main.c \
+                Amethyst/Amethyst/jailbreak/jailbreak.c \
+                Amethyst/Amethyst/jailbreak/install.c \
+                Amethyst/Amethyst/jailbreak/remount.c \
+                Amethyst/Amethyst/jailbreak/trustcache.c \
+                Amethyst/Amethyst/jailbreak/utils.c \
+                Amethyst/Amethyst/jailbreak/memory.c \
+                Amethyst/Amethyst/jailbreak/nvram.c \
+                Amethyst/Amethyst/jailbreak/patchfinder.c \
+                Amethyst/Amethyst/jailbreak/ppl.c \
+                Amethyst/Amethyst/jailbreak/macho.c \
+                Amethyst/Amethyst/jailbreak/dma.c \
+                Amethyst/Amethyst/exploit/hemlock/hemlock.c \
+                Amethyst/Amethyst/exploit/hemlock/util.c \
+                Amethyst/Amethyst/exploit/trigon/trigon.c \
+                Amethyst/Amethyst/exploit/trigon/util.c \
+                Amethyst/Amethyst/exploit/trigon/aop.c"
+          "$CC" -arch arm64 -isysroot "$SDK" -mios-version-min=12.0 \
+            -I Amethyst/Amethyst/jailbreak \
+            -framework CoreFoundation -framework IOKit \
+            -Wno-deprecated-declarations \
+            $SRCS -o migrator-cli
+          test -f migrator-cli
+          ldid -SAmethyst/migrate.entitlements migrator-cli
+          echo "=== entitlements ===" && ldid -e migrator-cli | head -20
+          file migrator-cli
+
+      - name: Stage resources (bootstrap + debs, resolved next to the binary via bundle_path)
+        run: |
+          mkdir -p migrator-out
+          cp migrator-cli migrator-out/
+          cp Amethyst/Amethyst/bootstrap-1500.tar.lzfse migrator-out/
+          cp Amethyst/Amethyst/bootstrap-1600.tar.lzfse migrator-out/
+          cp Amethyst/Amethyst/sileo.deb migrator-out/
+          cp basebins/tnsv2_updater.deb migrator-out/
+          cp basebins/tnsv2_updater_stub.deb migrator-out/
+          ls -lh migrator-out/
+
+      - name: Upload migrator-cli + resources
+        uses: actions/upload-artifact@v4
+        with:
+          name: migrator-cli
+          path: migrator-out/*
+          if-no-files-found: error
+
   build:
     runs-on: macos-latest
     steps:
