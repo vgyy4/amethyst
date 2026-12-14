@@ -103,8 +103,7 @@ int main(int argc, char **argv) {
         jb_error_t err = validate_checkra1n_migration();
         printf("\nRESULT: %s (%d)\n", err_name(err), err);
         if (kinfo != NULL) {
-            printf("kernel_base=0x%llx  self_pid=%d\n",
-                   (unsigned long long)kinfo->kernel_base, kinfo->self_pid);
+            printf("kernel_base=0x%llx\n", (unsigned long long)kinfo->kernel_base);
         }
         return (err == JB_ERROR_SUCCESS) ? 0 : 1;
     }
