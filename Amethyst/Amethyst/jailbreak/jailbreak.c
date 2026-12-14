@@ -289,6 +289,7 @@ int checkra1n_handoff(void) {
         return -1;
     }
     kinfo->kernel_slide = kinfo->kernel_base - MIGRATE_UNSLID_KBASE;
+    ProgressLog(0.16f, "kernel_base=0x%llx slide=0x%llx", (unsigned long long)kinfo->kernel_base, (unsigned long long)kinfo->kernel_slide);
 
     /* 3) kern_task_addr / self_task_addr via the kernel's pidhash table.
      *
@@ -301,42 +302,55 @@ int checkra1n_handoff(void) {
      * read is a bounded walk through a known kernel data structure using
      * offsets Amethyst's own shipped code already uses in production -- never
      * a guessed address. */
+    ProgressLog(0.17f, "about to call kpf_init()");
     if (kpf_init() != 0) {
         ProgressLog(0.15f, "patchfinder init failed");
         return -1;
     }
+    ProgressLog(0.18f, "kpf_init() ok, about to call kpf_find_pidhash_ptr()");
     uint64_t pidhash_ptr = kpf_find_pidhash_ptr();
+    ProgressLog(0.19f, "pidhash_ptr=0x%llx, about to call kpf_find_pidhashtbl_ptr()", (unsigned long long)pidhash_ptr);
     uint64_t pidhashtbl_ptr = kpf_find_pidhashtbl_ptr();
+    ProgressLog(0.20f, "pidhashtbl_ptr=0x%llx, deiniting patchfinder", (unsigned long long)pidhashtbl_ptr);
     kpf_deinit();
     if (pidhash_ptr == 0 || pidhashtbl_ptr == 0) {
         ProgressLog(0.15f, "pidhash patchfinder failed");
         return -1;
     }
+    ProgressLog(0.21f, "about to kread pidhash mask + table base");
     uint32_t pidhash_mask = kread32(pidhash_ptr);
     uint64_t pidhashtbl = kread64(pidhashtbl_ptr);
+    ProgressLog(0.22f, "pidhash_mask=0x%x pidhashtbl=0x%llx", pidhash_mask, (unsigned long long)pidhashtbl);
     if (pidhashtbl == 0 || !is_kernel_ptr(pidhashtbl)) {
         ProgressLog(0.15f, "pidhashtbl invalid");
         return -1;
     }
 
+    ProgressLog(0.23f, "about to walk pidhash for pid 0 (kernel_proc)");
     kinfo->kern_proc_addr = pidhash_find_proc(pidhashtbl, pidhash_mask, 0);
+    ProgressLog(0.24f, "kern_proc_addr=0x%llx", (unsigned long long)kinfo->kern_proc_addr);
     if (!is_kernel_ptr(kinfo->kern_proc_addr)) {
         ProgressLog(0.15f, "kernel_proc not found in pidhash");
         return -1;
     }
     kinfo->kern_task_addr = kread64(kinfo->kern_proc_addr + koffsetof(proc, task));
+    ProgressLog(0.25f, "kern_task_addr=0x%llx", (unsigned long long)kinfo->kern_task_addr);
     if (!is_kernel_ptr(kinfo->kern_task_addr)) {
         ProgressLog(0.15f, "kernel_task not found");
         return -1;
     }
     kinfo->ipc_space_kernel = kread64(kinfo->kern_task_addr + koffsetof(task, itk_space));
+    ProgressLog(0.26f, "ipc_space_kernel=0x%llx", (unsigned long long)kinfo->ipc_space_kernel);
 
+    ProgressLog(0.27f, "about to walk pidhash for our own pid %d", getpid());
     kinfo->self_proc_addr = pidhash_find_proc(pidhashtbl, pidhash_mask, getpid());
+    ProgressLog(0.28f, "self_proc_addr=0x%llx", (unsigned long long)kinfo->self_proc_addr);
     if (!is_kernel_ptr(kinfo->self_proc_addr)) {
         ProgressLog(0.15f, "self proc not found in pidhash");
         return -1;
     }
     kinfo->self_task_addr = kread64(kinfo->self_proc_addr + koffsetof(proc, task));
+    ProgressLog(0.29f, "self_task_addr=0x%llx", (unsigned long long)kinfo->self_task_addr);
     if (!is_kernel_ptr(kinfo->self_task_addr)) {
         ProgressLog(0.15f, "self task not found");
         return -1;
@@ -345,10 +359,14 @@ int checkra1n_handoff(void) {
     /* 4) realhost + port addresses. find_ipc_port() only needs self_task_addr
      * (just established above); the ip_kobject read replaces the redacted
      * mach_port_kobject(host_port) call with a plain, already-used offset. */
+    ProgressLog(0.30f, "about to call find_ipc_port(host)");
     kinfo->host_port_addr = find_ipc_port(mach_host_self());
+    ProgressLog(0.31f, "host_port_addr=0x%llx, about to call find_ipc_port(self)", (unsigned long long)kinfo->host_port_addr);
     kinfo->self_port_addr = find_ipc_port(mach_task_self());
+    ProgressLog(0.32f, "self_port_addr=0x%llx", (unsigned long long)kinfo->self_port_addr);
     if (is_kernel_ptr(kinfo->host_port_addr)) {
         kinfo->realhost_addr = kread64(kinfo->host_port_addr + koffsetof(ipc_port, ip_kobject));
+        ProgressLog(0.33f, "realhost_addr=0x%llx", (unsigned long long)kinfo->realhost_addr);
     }
 
     return 0;
