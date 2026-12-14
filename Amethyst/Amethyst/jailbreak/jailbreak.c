@@ -268,6 +268,18 @@ static uint64_t pidhash_find_proc(uint64_t pidhashtbl, uint32_t pidhash_mask, pi
     return 0;
 }
 
+/* Step-A diagnostic: init_device() ONLY, zero kernel interaction (CoreFoundation
+ * + sysctl only). Cannot itself crash the device; used to test incrementally
+ * from a known-good baseline rather than jumping straight to the full handoff. */
+int diag_step_a(void) {
+    ProgressLog(0.05f, "about to call init_device()");
+    int r = init_device();
+    ProgressLog(0.06f, "init_device() returned %d", r);
+    if (r != 0) return r;
+    ProgressLog(0.07f, "version=%d.%d.%d", kinfo->version[0], kinfo->version[1], kinfo->version[2]);
+    return 0;
+}
+
 int checkra1n_handoff_tfp0_and_kbase_only(void) {
     if (init_device() != 0) return -1;
     mach_port_t tfp0 = MACH_PORT_NULL;

@@ -222,4 +222,7 @@ jb_error_t validate_checkra1n_migration(void);
  * part, or specifically in what comes after it. Writes nothing. */
 int checkra1n_handoff_tfp0_and_kbase_only(void);
 
+/* Step-A diagnostic: init_device() only, zero kernel interaction. */
+int diag_step_a(void);
+
 #endif /* jailbreak_h */
