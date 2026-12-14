@@ -65,6 +65,7 @@ typedef struct {
             uint32_t ucred;
             uint32_t csflags;
             uint32_t p_textvp;
+            uint32_t task; /* same constant (0x10) basebins/launchd_hook/src/main.c uses, unconditional across iOS 12/13 */
         } proc;
         
         struct {

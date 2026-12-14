@@ -118,7 +118,8 @@ static int init_device(void) {
     kinfo->offsets.namecache.vnode = 0x48;
     kinfo->offsets.proc.p_svuid = 0x32;
     kinfo->offsets.proc.p_svgid = 0x36;
-    
+    kinfo->offsets.proc.task = 0x10; /* unconditional, matches basebins/launchd_hook/src/main.c */
+
     if (kinfo->version[0] == 12) {
         kinfo->offsets.pmap.cs_enforced = (kinfo->version[1] >= 1) ? 0x119 : 0x111;
         kinfo->offsets.task.bsd_info = (kinfo->protections.pac ? 0x368 : 0x358);
@@ -249,6 +250,24 @@ static uint64_t migrate_find_kernel_base(void) {
     return 0;
 }
 
+/* Walk a pidhash bucket to find the proc struct for a given pid. pidhashtbl/
+ * pidhash_mask come from pure patchfinder (kpf_find_pidhash(tbl)_ptr), with no
+ * dependency on any task/proc address -- this is the exact technique
+ * Amethyst's own shipped launchd_hook dylib uses (basebins/launchd_hook/src/
+ * util.c's get_process_info()) to resolve kernel_proc (pid 0) and any other
+ * pid without needing mach_port_kobject. Bounded to 256 hops as a safety
+ * margin; real pidhash buckets are a handful of entries at most. */
+static uint64_t pidhash_find_proc(uint64_t pidhashtbl, uint32_t pidhash_mask, pid_t target_pid) {
+    uint64_t offset = ((uint32_t)target_pid & pidhash_mask) * 0x8;
+    uint64_t current_proc = kread64(pidhashtbl + offset);
+    for (int i = 0; current_proc != 0 && i < 256; i++) {
+        if (!is_kernel_ptr(current_proc)) return 0;
+        if ((pid_t)kread32(current_proc + koffsetof(proc, pid)) == target_pid) return current_proc;
+        current_proc = kread64(current_proc + 0xa0); /* hash-chain next; same constant launchd_hook uses */
+    }
+    return 0;
+}
+
 int checkra1n_handoff(void) {
     /* 1) Grab checkra1n's kernel task port. */
     mach_port_t tfp0 = MACH_PORT_NULL;
@@ -260,35 +279,7 @@ int checkra1n_handoff(void) {
     }
     kinfo->tfp0 = tfp0; /* kread/kwrite use kinfo->tfp0 from here on */
 
-    /* 2) kernel_task address = kobject backing tfp0. */
-    natural_t type = 0;
-    mach_vm_address_t kobj = 0;
-    kern_return_t kobj_kr = mach_port_kobject(mach_task_self(), tfp0, &type, &kobj);
-    ProgressLog(0.15f, "kobject lookup: kr=%d type=%u kobj=0x%llx", kobj_kr, type, (unsigned long long)kobj);
-    if (kobj_kr != KERN_SUCCESS || !is_kernel_ptr(kobj)) {
-        ProgressLog(0.15f, "kobject lookup failed");
-        return -1;
-    }
-    kinfo->kern_task_addr = kobj;
-    kinfo->kern_proc_addr = kread64(kinfo->kern_task_addr + koffsetof(task, bsd_info));
-    if (!is_kernel_ptr(kinfo->kern_proc_addr)) return -1;
-    kinfo->ipc_space_kernel = kread64(kinfo->kern_task_addr + koffsetof(task, itk_space));
-
-    /* 3) our own task/proc, by walking the kernel task list from kern_task. */
-    kinfo->self_task_addr = find_task_for_pid(getpid());
-    kinfo->self_proc_addr = find_proc_for_pid(getpid());
-    if (!is_kernel_ptr(kinfo->self_task_addr) || !is_kernel_ptr(kinfo->self_proc_addr)) return -1;
-
-    /* 4) realhost + port addresses (best effort; used by the host_priv trick). */
-    natural_t htype = 0;
-    mach_vm_address_t hobj = 0;
-    if (mach_port_kobject(mach_task_self(), mach_host_self(), &htype, &hobj) == KERN_SUCCESS && is_kernel_ptr(hobj)) {
-        kinfo->realhost_addr = hobj;
-    }
-    kinfo->host_port_addr = find_ipc_port(mach_host_self());
-    kinfo->self_port_addr = find_ipc_port(mach_task_self());
-
-    /* 5) kernel base + slide. */
+    /* 2) kernel base + slide. Needed before patchfinder (kpf_init) can run. */
     kinfo->kernel_base = migrate_find_kernel_base();
     if (kinfo->kernel_base == 0 || kread32(kinfo->kernel_base) != MH_MAGIC_64) {
         if (kread32(MIGRATE_UNSLID_KBASE) == MH_MAGIC_64) kinfo->kernel_base = MIGRATE_UNSLID_KBASE;
@@ -298,6 +289,68 @@ int checkra1n_handoff(void) {
         return -1;
     }
     kinfo->kernel_slide = kinfo->kernel_base - MIGRATE_UNSLID_KBASE;
+
+    /* 3) kern_task_addr / self_task_addr via the kernel's pidhash table.
+     *
+     * NOT via mach_port_kobject(): confirmed on-device that the kernel zeroes
+     * its returned address for every port tried (self task, host port, tfp0
+     * itself) -- a blanket hardening, not something specific to the kernel
+     * task port. kpf_find_pidhash_ptr()/kpf_find_pidhashtbl_ptr() are pure
+     * patchfinder (pattern-match real kernel code via kernel_base; no task or
+     * proc address needed), giving an independent way in. Every subsequent
+     * read is a bounded walk through a known kernel data structure using
+     * offsets Amethyst's own shipped code already uses in production -- never
+     * a guessed address. */
+    if (kpf_init() != 0) {
+        ProgressLog(0.15f, "patchfinder init failed");
+        return -1;
+    }
+    uint64_t pidhash_ptr = kpf_find_pidhash_ptr();
+    uint64_t pidhashtbl_ptr = kpf_find_pidhashtbl_ptr();
+    kpf_deinit();
+    if (pidhash_ptr == 0 || pidhashtbl_ptr == 0) {
+        ProgressLog(0.15f, "pidhash patchfinder failed");
+        return -1;
+    }
+    uint32_t pidhash_mask = kread32(pidhash_ptr);
+    uint64_t pidhashtbl = kread64(pidhashtbl_ptr);
+    if (pidhashtbl == 0 || !is_kernel_ptr(pidhashtbl)) {
+        ProgressLog(0.15f, "pidhashtbl invalid");
+        return -1;
+    }
+
+    kinfo->kern_proc_addr = pidhash_find_proc(pidhashtbl, pidhash_mask, 0);
+    if (!is_kernel_ptr(kinfo->kern_proc_addr)) {
+        ProgressLog(0.15f, "kernel_proc not found in pidhash");
+        return -1;
+    }
+    kinfo->kern_task_addr = kread64(kinfo->kern_proc_addr + koffsetof(proc, task));
+    if (!is_kernel_ptr(kinfo->kern_task_addr)) {
+        ProgressLog(0.15f, "kernel_task not found");
+        return -1;
+    }
+    kinfo->ipc_space_kernel = kread64(kinfo->kern_task_addr + koffsetof(task, itk_space));
+
+    kinfo->self_proc_addr = pidhash_find_proc(pidhashtbl, pidhash_mask, getpid());
+    if (!is_kernel_ptr(kinfo->self_proc_addr)) {
+        ProgressLog(0.15f, "self proc not found in pidhash");
+        return -1;
+    }
+    kinfo->self_task_addr = kread64(kinfo->self_proc_addr + koffsetof(proc, task));
+    if (!is_kernel_ptr(kinfo->self_task_addr)) {
+        ProgressLog(0.15f, "self task not found");
+        return -1;
+    }
+
+    /* 4) realhost + port addresses. find_ipc_port() only needs self_task_addr
+     * (just established above); the ip_kobject read replaces the redacted
+     * mach_port_kobject(host_port) call with a plain, already-used offset. */
+    kinfo->host_port_addr = find_ipc_port(mach_host_self());
+    kinfo->self_port_addr = find_ipc_port(mach_task_self());
+    if (is_kernel_ptr(kinfo->host_port_addr)) {
+        kinfo->realhost_addr = kread64(kinfo->host_port_addr + koffsetof(ipc_port, ip_kobject));
+    }
+
     return 0;
 }
 /* --------------------------------------------------------------------------- */
