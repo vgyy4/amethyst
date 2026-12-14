@@ -68,6 +68,20 @@ void ShowAlert(const char *title, const char *msg, const char *btn, void (^actio
     if (action) action();
 }
 
+/* --- stubs for trigon's NSUserDefaults-backed offset cache (defined for real
+ * in ui/AppDelegate.m, which we don't compile here). Our flags never select
+ * JB_FLAG_EXPLOIT_TRIGON, so these are never functionally exercised -- except
+ * that run_kpf() (called unconditionally, by every exploit path including
+ * ours) checks trigon_cache_get_bool("trigon_init") as a perf memoization
+ * before doing some EXTRA, trigon-specific offset scans. Returning true here
+ * skips that extra, unnecessary work for our checkra1n-migrate path, keeping
+ * kernel reads to the minimum run_kpf() already needs regardless of exploit. */
+bool trigon_cache_get_bool(char *key) { (void)key; return true; }
+uint64_t trigon_cache_get_u64(char *key) { (void)key; return 0; }
+int trigon_cache_set_bool(char *key, bool value) { (void)key; (void)value; return 0; }
+int trigon_cache_set_u64(char *key, uint64_t value) { (void)key; (void)value; return 0; }
+void trigon_cache_sync(void) {}
+
 static const char *err_name(jb_error_t e) {
     switch (e) {
         case JB_ERROR_SUCCESS: return "SUCCESS";

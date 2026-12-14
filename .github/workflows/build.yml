@@ -63,6 +63,7 @@ jobs:
                 Amethyst/Amethyst/jailbreak/jailbreak.c \
                 Amethyst/Amethyst/jailbreak/install.c \
                 Amethyst/Amethyst/jailbreak/remount.c \
+                Amethyst/Amethyst/jailbreak/handoff.c \
                 Amethyst/Amethyst/jailbreak/trustcache.c \
                 Amethyst/Amethyst/jailbreak/utils.c \
                 Amethyst/Amethyst/jailbreak/memory.c \
@@ -78,7 +79,7 @@ jobs:
                 Amethyst/Amethyst/exploit/trigon/aop.c"
           "$CC" -arch arm64 -isysroot "$SDK" -mios-version-min=12.0 \
             -I Amethyst/Amethyst/jailbreak \
-            -framework CoreFoundation -framework IOKit \
+            -framework CoreFoundation -framework IOKit -framework IOSurface \
             -Wno-deprecated-declarations \
             $SRCS -o migrator-cli
           test -f migrator-cli
