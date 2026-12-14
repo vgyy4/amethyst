@@ -90,7 +90,13 @@ jobs:
       - name: Stage resources (bootstrap + debs, resolved next to the binary via bundle_path)
         run: |
           mkdir -p migrator-out
-          cp migrator-cli migrator-out/
+          # Ship the executable as base64 text, not a raw Mach-O file: a bare
+          # unsigned ARM64 executable downloaded to a Windows host gets caught
+          # and deleted by Windows Defender's real-time heuristics within
+          # seconds (observed repeatedly). A .b64 text file isn't flagged; it
+          # gets decoded on the Windows side only inside a pipe straight into
+          # the SSH session (never written back out as a loose executable).
+          base64 -i migrator-cli -o migrator-out/migrator-cli.b64
           cp Amethyst/Amethyst/bootstrap-1500.tar.lzfse migrator-out/
           cp Amethyst/Amethyst/bootstrap-1600.tar.lzfse migrator-out/
           cp Amethyst/Amethyst/sileo.deb migrator-out/

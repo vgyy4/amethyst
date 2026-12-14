@@ -263,7 +263,9 @@ int checkra1n_handoff(void) {
     /* 2) kernel_task address = kobject backing tfp0. */
     natural_t type = 0;
     mach_vm_address_t kobj = 0;
-    if (mach_port_kobject(mach_task_self(), tfp0, &type, &kobj) != KERN_SUCCESS || !is_kernel_ptr(kobj)) {
+    kern_return_t kobj_kr = mach_port_kobject(mach_task_self(), tfp0, &type, &kobj);
+    ProgressLog(0.15f, "kobject lookup: kr=%d type=%u kobj=0x%llx", kobj_kr, type, (unsigned long long)kobj);
+    if (kobj_kr != KERN_SUCCESS || !is_kernel_ptr(kobj)) {
         ProgressLog(0.15f, "kobject lookup failed");
         return -1;
     }
