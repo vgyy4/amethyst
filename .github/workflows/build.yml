@@ -109,6 +109,18 @@ jobs:
         with:
           name: migrator-cli
           path: migrator-out/*
+
+      - name: Publish migrator-cli.b64 to the migrator-artifacts release
+        # Actions artifact downloads go through a slow zip/extract path (minutes
+        # for this ~65MB bundle). A release asset is served directly from
+        # GitHub's CDN -- a single `curl -sL <url> -o file` is seconds, and only
+        # the small migrator-cli.b64 changes between iterations (the resource
+        # files were uploaded once, separately, and don't need re-uploading).
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload migrator-artifacts migrator-out/migrator-cli.b64 \
+            --repo ${{ github.repository }} --clobber
           if-no-files-found: error
 
   build:
